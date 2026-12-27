@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Нормализация адреса</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #172033; background: #f4f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 48px 20px; }
+    main { max-width: 900px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: clamp(1.7rem, 4vw, 2.35rem); }
+    .intro { color: #526079; margin: 0 0 28px; }
+    .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    section { background: white; border: 1px solid #dce2ec; border-radius: 14px; padding: 18px; box-shadow: 0 4px 18px #1d35570a; }
+    label { display: block; font-weight: 650; margin-bottom: 10px; }
+    textarea { display: block; width: 100%; min-height: 300px; resize: vertical; border: 1px solid #cbd4e1; border-radius: 9px; padding: 13px; font: 15px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; color: #172033; }
+    .result-output { display: block; width: 100%; min-height: 300px; overflow-wrap: anywhere; white-space: pre-wrap; border: 1px solid #cbd4e1; border-radius: 9px; padding: 13px; font: 15px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; color: #172033; }
+    .result-output:empty::before { content: attr(data-placeholder); color: #7a8598; }
+    .latin-warning { color: #c62828; background: #ffebee; border-radius: 3px; font-weight: 750; }
+    textarea:focus { outline: 3px solid #2563eb30; border-color: #2563eb; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
+    button { border: 0; border-radius: 9px; padding: 11px 17px; font: inherit; font-weight: 650; cursor: pointer; }
+    .primary { color: white; background: #2458d3; }
+    .secondary { background: #e8edf5; color: #24324a; }
+    button:hover { filter: brightness(.96); }
+    .note { color: #647089; font-size: .9rem; margin-top: 14px; line-height: 1.45; }
+    #status { min-height: 1.4em; color: #287347; font-size: .9rem; margin: 8px 0 0; }
+    @media (max-width: 700px) { body { padding: 28px 14px; } .columns { grid-template-columns: 1fr; } textarea { min-height: 220px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Нормализация адреса</h1>
+    <p class="intro">Вставьте адрес — сайт разделит поля по запятым, приведёт регистр к русскому написанию и сохранит исходные полные слова и сокращения.</p>
+    <div class="columns">
+      <section>
+        <label for="source">Исходный адрес</label>
+        <textarea id="source" placeholder="Например:\n628011,\nХАНТЫ-МАНСИЙСКИЙ АВТОНОМНЫЙ\nОКРУГ - ЮГРА,\nГ.О. ХАНТЫ-МАНСИЙСК,\nГ. ХАНТЫ-МАНСИЙСК,\nУЛ. ПРОМЫШЛЕННАЯ,\nЗД. 19,\nОФИС 007"></textarea>
+      </section>
+      <section>
+        <label for="result">Нормализованный адрес</label>
+        <div id="result" class="result-output" data-placeholder="Результат появится здесь" aria-live="polite"></div>
+        <div id="status" aria-live="polite"></div>
+      </section>
+    </div>
+    <div class="actions">
+      <button class="primary" id="format" type="button">Нормализовать</button>
+      <button class="secondary" id="copy" type="button">Скопировать результат</button>
+      <button class="secondary" id="clear" type="button">Очистить</button>
+    </div>
+    <p class="note">Красным отмечены латинские буквы. Повторные пробелы автоматически сокращаются до одного, а сайт сообщает об исправлении. Обработка происходит прямо в браузере; адрес не сверяется со справочником ФИАС.</p>
+
+    <section class="uppercase-tool">
+      <h2>Текст заглавными буквами</h2>
+      <p class="intro">Вставьте или напишите текст в левом поле. Справа он автоматически появится целиком в верхнем регистре.</p>
+      <div class="columns">
+        <div>
+          <label for="uppercase-source">Исходный текст</label>
+          <textarea id="uppercase-source" placeholder="Введите текст в любом регистре"></textarea>
+        </div>
+        <div>
+          <label for="uppercase-result">Текст заглавными буквами</label>
+          <textarea id="uppercase-result" readonly placeholder="Результат появится здесь"></textarea>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const source = document.querySelector('#source');
+    const result = document.querySelector('#result');
+    const status = document.querySelector('#status');
+    const uppercaseSource = document.querySelector('#uppercase-source');
+    const uppercaseResult = document.querySelector('#uppercase-result');
+    let resultText = '';
+
+    function renderResult(value) {
+      resultText = value;
+      result.replaceChildren();
+      const chars = Array.from(value);
+      for (let i = 0; i < chars.length;) {
+        const ch = chars[i];
+        if (/[A-Za-z\u00C0-\u024F]/u.test(ch)) {
+          const mark = document.createElement('span');
+          mark.className = 'latin-warning';
+          mark.textContent = ch;
+          result.append(mark);
+          i++;
+        } else {
+          result.append(document.createTextNode(ch));
+          i++;
+        }
+      }
+    }
+
+    const addressLabels = [
+      'вн\\.\\s*тер\\.\\s*г\\.', 'вн\\.\\s*тер\\.\\s*г', 'муниципальный\\s+округ', 'городской\\s+округ',
+      'г\\.о\\.', 'г\\.', 'город', 'г', 'улица', 'ул\\.', 'переулок', 'пер\\.', 'пер', 'проспект', 'просп\\.', 'пр-кт', 'пр-т', 'пр\\.',
+      'набережная', 'наб\\.', 'наб', 'бульвар', 'б-р', 'шоссе', 'ш\\.', 'проезд', 'пр-д', 'площадь', 'пл\\.',
+      'здание', 'зд\\.', 'дом', 'д\\.', 'корпус', 'корп\\.', 'строение', 'стр\\.', 'литер', 'литера', 'лит\\.',
+      'помещение', 'помещ\\.', 'пом\\.', 'офис', 'комната', 'ком\\.', 'этаж', 'подвал', 'цоколь', 'секция', 'квартира', 'кв\\.', 'к\\.'
+    ];
+    const labelPattern = new RegExp('(^|\\s)(' + addressLabels.join('|') + ')(?=\\s|$)', 'giu');
+    const abbreviationPattern = /(^|\s)(г\.о\.|г\.(?!о\.)|ул\.|пер\.|просп\.|пр-кт|пр-т|пр\.|наб\.|б-р|ш\.|пр-д|пл\.|зд\.|д\.|корп\.|стр\.|лит\.|помещ\.|пом\.|ком\.|кв\.|к\.|вн\.\s*тер\.\s*г\.)(?=\S)/giu;
+
+    function titleCaseName(value) {
+      return value.toLocaleLowerCase('ru-RU')
+        .replace(/(^|\s)([a-zа-яё])/giu, (_, gap, letter) => gap + letter.toLocaleUpperCase('ru-RU'))
+        .replace(/([a-zа-яё])-([a-zа-яё])/giu, (_, before, letter) => before + '-' + letter.toLocaleUpperCase('ru-RU'))
+        .replace(/(^|[\s-])(муниципальный округ|городской округ|автономный округ|автономный|округ|область|край)(?=$|[\s,.-])/giu,
+          (_, gap, phrase) => gap + phrase.toLocaleLowerCase('ru-RU'));
+    }
+
+    function normalizeField(raw) {
+      let text = raw.trim().replace(/[ \t]+/g, ' ');
+      if (!text) return '';
+      text = text.replace(/&#x([\da-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+                 .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+                 .toLocaleLowerCase('ru-RU');
+      text = text.replace(/(^|\s)г(?=\s)/giu, '$1г.');
+      text = text.replace(/(^|\s)наб(?=\s)/giu, '$1наб.');
+      text = text.replace(abbreviationPattern, (_, gap, label) => gap + label + ' ');
+
+      // In the Khanty-Mansi format, ЮГРА is uppercase and автономный округ is lowercase.
+      if (/^округ(?:\s|$)/u.test(text)) {
+        // The continuation line in this address style keeps «округ» lowercase.
+      } else if (text.includes('автономный')) {
+        const locationEnd = text.indexOf('автономный');
+        const location = titleCaseName(text.slice(0, locationEnd)).trim();
+        text = (location ? location + ' ' : '') + text.slice(locationEnd);
+      } else {
+        const matches = [...text.matchAll(labelPattern)];
+        if (!matches.length) {
+          text = titleCaseName(text);
+        } else {
+          let formatted = '';
+          let cursor = 0;
+          for (const match of matches) {
+            const labelStart = match.index + match[1].length;
+            formatted += titleCaseName(text.slice(cursor, labelStart)) + match[2];
+            cursor = labelStart + match[2].length;
+          }
+          text = formatted + titleCaseName(text.slice(cursor));
+        }
+      }
+
+      return text
+        .replace(/(^|[\s-])республика(?=$|[\s,.-])/giu, (_, gap) => gap + 'Республика')
+        .replace(/(^|[\s,])рф(?=$|[\s,])/giu, (_, gap) => gap + 'РФ')
+        .replace(/югра/giu, 'ЮГРА')
+        .replace(/канала/giu, 'канала')
+        .replace(/(\d+)([a-zа-яё]+)(?=[^a-zа-яё]|$)/giu, (_, number, letters) => number + letters.toLocaleUpperCase('ru-RU'))
+        .replace(/(\d+)-([a-zа-яё]+)(?=[^a-zа-яё]|$)/giu, (_, number, letters) => {
+          const ordinal = /^(?:й|я|е|ый|ая|ое|ые)$/iu.test(letters);
+          return number + '-' + (ordinal ? letters : letters.toLocaleUpperCase('ru-RU'));
+        })
+        .replace(/(^|[^a-zа-яё])(трк|тц|бц)(?=$|[^a-zа-яё])/giu, (_, gap, acronym) => gap + acronym.toLocaleUpperCase('ru-RU'))
+        .replace(/[«(]([a-zа-яё])/giu, (_, letter) => _[0] + letter.toLocaleUpperCase('ru-RU'))
+        .replace(/\b[ivxlcdm]+\b/giu, letters => letters.toLocaleUpperCase('ru-RU'));
+    }
+
+    function splitCommaFields(line) {
+      const fields = [];
+      let start = 0;
+      let depth = 0;
+      for (let i = 0; i < line.length; i++) {
+        if (line[i] === '(' || line[i] === '[') depth++;
+        else if (line[i] === ')' || line[i] === ']') depth = Math.max(0, depth - 1);
+        else if ((line[i] === ',' || line[i] === ';') && depth === 0) {
+          fields.push({ text: line.slice(start, i), comma: true });
+          start = i + 1;
+        }
+      }
+      if (start < line.length || !fields.length) fields.push({ text: line.slice(start), comma: false });
+      else if (fields.length) fields[fields.length - 1].comma = true;
+      return fields;
+    }
+
+    function splitInlineFields(raw) {
+      const text = raw.replace(abbreviationPattern, (_, gap, label) => gap + label + ' ');
+      const matches = [...text.matchAll(labelPattern)];
+      const parts = [];
+      let cursor = 0;
+      for (const match of matches) {
+        if (/^(?:муниципальный\s+округ|городской\s+округ)$/iu.test(match[2])) continue;
+        const labelStart = match.index + match[1].length;
+        if (labelStart > cursor && text.slice(cursor, labelStart).trim() && !text.slice(cursor, labelStart).trim().endsWith('/')) {
+          parts.push(text.slice(cursor, labelStart));
+          cursor = labelStart;
+        }
+      }
+      if (cursor === 0) return [raw];
+      if (text.slice(cursor).trim()) parts.push(text.slice(cursor));
+      return parts.length ? parts : [raw];
+    }
+
+    function normalize() {
+      const value = source.value.replace(/\\\r?\n/g, '\n');
+      const repeatedSpaces = / {2,}|\t{1,}/.test(value);
+      const outputLines = [];
+      for (const rawLine of value.split(/\r?\n/)) {
+        const fields = splitCommaFields(rawLine);
+        for (const field of fields) {
+          const inlineFields = splitInlineFields(field.text);
+          for (let i = 0; i < inlineFields.length; i++) {
+            const normalized = normalizeField(inlineFields[i]);
+            if (normalized) outputLines.push(normalized + (field.comma || i < inlineFields.length - 1 ? ',' : ''));
+          }
+        }
+      }
+      if (/^\d{6}$/.test(outputLines[0] || '') && outputLines.length > 1 && !outputLines[0].endsWith(',')) outputLines[0] += ',';
+      renderResult(outputLines.join('\n'));
+      status.textContent = resultText
+        ? (repeatedSpaces ? 'Готово. Повторные пробелы сокращены до одного.' : 'Готово.')
+        : 'Введите адрес для обработки.';
+    }
+
+    document.querySelector('#format').addEventListener('click', normalize);
+    document.querySelector('#copy').addEventListener('click', async () => {
+      if (!resultText) normalize();
+      if (!resultText) return;
+      try { await navigator.clipboard.writeText(resultText); status.textContent = 'Результат скопирован.'; }
+      catch {
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(result);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        status.textContent = 'Результат выделен — скопируйте его вручную.';
+      }
+    });
+    document.querySelector('#clear').addEventListener('click', () => {
+      source.value = ''; renderResult(''); status.textContent = '';
+      source.focus();
+    });
+
+    uppercaseSource.addEventListener('input', () => {
+      uppercaseResult.value = uppercaseSource.value.toLocaleUpperCase('ru-RU');
+    });
+  </script>
+</body>
+</html>
